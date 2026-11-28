@@ -4,6 +4,9 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type {
+  DeleteSummary,
+  InstalledApp,
+  ScanResult,
   Discovered,
   EverythingStatus,
   FileHit,
@@ -177,4 +180,38 @@ export async function vaultPickCli(): Promise<string | null> {
   });
   if (!picked || Array.isArray(picked)) return null;
   return attempt(() => invoke("vault_set_cli_path", { path: picked }), "Não consegui usar esse arquivo.");
+}
+
+// ---- Desinstalar (o backend só recebe ids)
+
+const message = (err: unknown, fallback: string) => (typeof err === "string" ? err : fallback);
+
+export async function uninstallList(): Promise<InstalledApp[] | string> {
+  try {
+    return await invoke<InstalledApp[]>("uninstall_list");
+  } catch (err) {
+    return message(err, "Não consegui listar os programas.");
+  }
+}
+
+export const uninstallRun = (id: string) =>
+  attempt(() => invoke("uninstall_run", { id }), "Não consegui abrir o desinstalador.");
+
+/** `true` enquanto o programa ainda aparece como instalado. */
+export const uninstallStatus = (id: string) => invoke<boolean>("uninstall_status", { id }).catch(() => true);
+
+export async function uninstallScan(id: string): Promise<ScanResult | string> {
+  try {
+    return await invoke<ScanResult>("uninstall_scan", { id });
+  } catch (err) {
+    return message(err, "Não consegui procurar as sobras.");
+  }
+}
+
+export async function uninstallDelete(id: string, leftoverIds: string[]): Promise<DeleteSummary | string> {
+  try {
+    return await invoke<DeleteSummary>("uninstall_delete", { id, leftoverIds });
+  } catch (err) {
+    return message(err, "Não consegui apagar as sobras.");
+  }
 }

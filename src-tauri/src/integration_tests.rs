@@ -118,3 +118,116 @@ fn bitwarden_wrong_password_message_is_recognised() {
         "texto da CLI não reconhecido: {err}"
     );
 }
+
+// ------------------------------------------------------------ desinstalar
+
+const FAKE: &str = "VitraTesteFalso";
+const FAKE_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\VitraTesteFalso";
+
+fn reg(args: &[&str]) {
+    let out = std::process::Command::new("reg.exe").args(args).output().expect("reg.exe");
+    assert!(out.status.success(), "reg {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn write_file(path: &std::path::Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"vitra").unwrap();
+}
+
+/// Um "programa falso" completo: chave de desinstalação, pasta de instalação,
+/// dados no AppData e no ProgramData, atalho e chave própria no registro —
+/// e uma pasta vizinha de nome parecido que **não** pode ser apagada.
+#[test]
+#[ignore]
+fn uninstall_fake_app_removes_only_its_leftovers() {
+    use std::path::PathBuf;
+    use vitra_core::leftovers::{Confidence, LeftoverKind};
+    use win::uninstall as w;
+
+    let env = |n: &str| PathBuf::from(std::env::var(n).unwrap());
+    let install = env("LOCALAPPDATA").join("Programs").join(FAKE);
+    let roaming = env("APPDATA").join(FAKE);
+    let neighbour = env("APPDATA").join(format!("{FAKE}NaoMexa"));
+    let unrelated = env("APPDATA").join("VitraOutraCoisa");
+    let machine = env("ProgramData").join(FAKE);
+    let shortcut = env("APPDATA").join(r"Microsoft\Windows\Start Menu\Programs").join(format!("{FAKE}.lnk"));
+    let own_key = format!(r"HKCU\Software\{FAKE}");
+    let backups = std::env::temp_dir().join("vitra-teste-backups");
+    let _ = std::fs::remove_dir_all(&backups);
+
+    write_file(&install.join("app.exe"));
+    write_file(&roaming.join("config.json"));
+    write_file(&neighbour.join("guardar.txt"));
+    write_file(&unrelated.join("guardar.txt"));
+    write_file(&machine.join("cache.bin"));
+    write_file(&shortcut);
+    reg(&["add", &own_key, "/v", "Tema", "/d", "escuro", "/f"]);
+    reg(&["add", FAKE_KEY, "/v", "DisplayName", "/d", FAKE, "/f"]);
+    reg(&["add", FAKE_KEY, "/v", "Publisher", "/d", "Vitra Testes", "/f"]);
+    reg(&["add", FAKE_KEY, "/v", "InstallLocation", "/d", &install.display().to_string(), "/f"]);
+    // O "desinstalador" apaga só a própria chave (como um desinstalador que deixa sobras).
+    reg(&["add", FAKE_KEY, "/v", "UninstallString", "/d", &format!(r#"cmd.exe /c reg delete "{FAKE_KEY}" /f"#), "/f"]);
+
+    // 1. Aparece na lista.
+    let apps = w::list_installed();
+    println!("{} programas instalados", apps.len());
+    let fake = apps.iter().find(|a| a.name == FAKE).expect("programa falso na lista").clone();
+    assert!(w::still_installed(&fake));
+
+    // 2. Desinstalador oficial roda e a chave some.
+    w::run_uninstaller(&fake).expect("rodar desinstalador");
+    let start = Instant::now();
+    while w::still_installed(&fake) && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert!(!w::still_installed(&fake), "a chave de desinstalação continuou lá");
+
+    // 3. Sobras: as do programa "com certeza"; a vizinha só "talvez"; a outra, nada.
+    let (scan_env, found) = w::scan(&fake, &apps, false);
+    for l in &found {
+        println!("sobra: {:?} {:?} admin={} {} ({} bytes)", l.kind, l.confidence, l.needs_admin, l.path, l.size_bytes);
+    }
+    let get = |p: &std::path::Path| found.iter().find(|l| l.path.eq_ignore_ascii_case(&p.display().to_string()));
+    for p in [&install, &roaming, &machine, &shortcut] {
+        assert_eq!(get(p).map(|l| l.confidence), Some(Confidence::Certain), "{}", p.display());
+    }
+    assert_eq!(get(&neighbour).map(|l| l.confidence), Some(Confidence::Maybe));
+    assert!(get(&unrelated).is_none());
+    let key = found.iter().find(|l| l.kind == LeftoverKind::Registry && l.path.eq_ignore_ascii_case(&own_key));
+    assert_eq!(key.map(|l| l.confidence), Some(Confidence::Certain), "chave própria");
+    assert!(get(&machine).unwrap().needs_admin);
+    assert!(!get(&roaming).unwrap().needs_admin);
+
+    // 4. Apaga só o "com certeza": o que não pede administrador aqui; o resto como a cópia de administrador faria.
+    let certain: Vec<_> = found.iter().filter(|l| l.confidence == Confidence::Certain).cloned().collect();
+    let (admin, here): (Vec<_>, Vec<_>) = certain.into_iter().partition(|l| l.needs_admin);
+    for (id, r) in w::delete_here(&here, &scan_env, &backups, FAKE) {
+        assert!(r.is_ok(), "{id}: {r:?}");
+    }
+    let result_file = std::env::temp_dir().join("vitra-teste-cleanup.json");
+    let payload = w::cleanup_payload(&admin, &backups, FAKE);
+    assert_eq!(w::cleanup_main(&payload, &result_file.display().to_string()), 0);
+    let admin_results: Vec<(String, Option<String>)> =
+        serde_json::from_str(&std::fs::read_to_string(&result_file).unwrap()).unwrap();
+    assert!(admin_results.iter().all(|(_, e)| e.is_none()), "{admin_results:?}");
+
+    for p in [&install, &roaming, &machine, &shortcut] {
+        assert!(!p.exists(), "não apagou {}", p.display());
+    }
+    assert!(!w::key_exists(&own_key), "a chave própria continuou");
+    assert!(neighbour.join("guardar.txt").exists(), "apagou a pasta vizinha!");
+    assert!(unrelated.join("guardar.txt").exists(), "apagou outra pasta!");
+    let reg_backups: Vec<_> = std::fs::read_dir(&backups).unwrap().flatten().collect();
+    assert!(reg_backups.iter().any(|e| e.file_name().to_string_lossy().ends_with(".reg")), "sem backup .reg");
+
+    // 5. Um id inventado nunca passa; e um caminho protegido nunca é apagado.
+    assert!(vitra_core::leftovers::select_leftovers(&found, &["l:inventado".into()]).is_err());
+    let mut evil = found[0].clone();
+    evil.path = env("APPDATA").display().to_string();
+    let r = w::delete_here(&[evil], &scan_env, &backups, FAKE);
+    assert!(r[0].1.is_err());
+    assert!(env("APPDATA").exists());
+
+    let _ = std::fs::remove_dir_all(&neighbour);
+    let _ = std::fs::remove_dir_all(&unrelated);
+}

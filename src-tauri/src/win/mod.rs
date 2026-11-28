@@ -23,6 +23,8 @@ mod launch;
 pub mod everything;
 #[cfg(windows)]
 mod system;
+#[cfg(windows)]
+pub mod uninstall;
 
 #[cfg(windows)]
 pub use apps::discover;
@@ -86,5 +88,41 @@ pub mod everything {
     }
     pub fn install() -> Result<(), String> {
         Err("Disponível só no Windows.".into())
+    }
+}
+
+/// Fora do Windows não há o que desinstalar.
+#[cfg(not(windows))]
+pub mod uninstall {
+    use std::path::Path;
+    use vitra_core::leftovers::{Leftover, ScanEnv};
+    use vitra_core::uninstall::InstalledApp;
+
+    pub type ItemResult = (String, Result<(), String>);
+    const ONLY_WINDOWS: &str = "Disponível só no Windows.";
+
+    pub fn list_installed() -> Vec<InstalledApp> {
+        Vec::new()
+    }
+    pub fn still_installed(_app: &InstalledApp) -> bool {
+        false
+    }
+    pub fn run_uninstaller(_app: &InstalledApp) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn scan_env() -> ScanEnv {
+        ScanEnv::default()
+    }
+    pub fn scan(_app: &InstalledApp, _others: &[InstalledApp], _still: bool) -> (ScanEnv, Vec<Leftover>) {
+        (ScanEnv::default(), Vec::new())
+    }
+    pub fn delete_here(items: &[Leftover], _env: &ScanEnv, _dir: &Path, _label: &str) -> Vec<ItemResult> {
+        items.iter().map(|l| (l.id.clone(), Err(ONLY_WINDOWS.into()))).collect()
+    }
+    pub fn delete_elevated(items: &[Leftover], _dir: &Path, _label: &str) -> Vec<ItemResult> {
+        items.iter().map(|l| (l.id.clone(), Err(ONLY_WINDOWS.into()))).collect()
+    }
+    pub fn cleanup_main(_payload: &str, _result_file: &str) -> i32 {
+        1
     }
 }

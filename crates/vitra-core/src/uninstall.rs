@@ -173,6 +173,48 @@ fn msi_to_uninstall(args: &str) -> String {
         .join(" ")
 }
 
+#[derive(Deserialize)]
+struct RawStoreApp {
+    name: Option<String>,
+    full: Option<String>,
+    loc: Option<String>,
+    ver: Option<String>,
+    publisher: Option<String>,
+}
+
+/// Lê o JSON do PowerShell (um objeto ou uma lista) com os apps da Store.
+/// Sem nome visível ou sem pacote, o app não entra.
+pub fn parse_store_apps(json: &str) -> Vec<InstalledApp> {
+    let json = json.trim();
+    if json.is_empty() {
+        return Vec::new();
+    }
+    let raws: Vec<RawStoreApp> = if json.starts_with('[') {
+        serde_json::from_str(json).unwrap_or_default()
+    } else {
+        serde_json::from_str::<RawStoreApp>(json).map(|r| vec![r]).unwrap_or_default()
+    };
+    raws.into_iter()
+        .filter_map(|r| {
+            let name = clean(&r.name)?;
+            let full = clean(&r.full)?;
+            Some(InstalledApp {
+                id: app_id(AppKind::Store, &full),
+                name,
+                publisher: clean(&r.publisher),
+                version: clean(&r.ver),
+                install_location: clean(&r.loc),
+                uninstall_command: None,
+                size_kb: None,
+                install_date: None,
+                kind: AppKind::Store,
+                registry_key: None,
+                package_full_name: Some(full),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +293,20 @@ mod tests {
             split_command("MsiExec.exe /X{1234-ABCD} /qn"),
             Some(("MsiExec.exe".into(), "/X{1234-ABCD} /qn".into()))
         );
+    }
+
+    #[test]
+    fn parses_store_apps_json() {
+        let one = r#"{"name":"Spotify","full":"SpotifyAB.SpotifyMusic_1.2_x64__zpdnek","loc":"C:\\Program Files\\WindowsApps\\X","ver":"1.2","publisher":"Spotify AB"}"#;
+        let apps = parse_store_apps(one);
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].kind, AppKind::Store);
+        assert_eq!(apps[0].package_full_name.as_deref(), Some("SpotifyAB.SpotifyMusic_1.2_x64__zpdnek"));
+        assert!(apps[0].id.starts_with("s:"));
+        let many = r#"[{"name":null,"full":"A_1"},{"name":"B","full":"B_1"},{"name":"C"}]"#;
+        assert_eq!(parse_store_apps(many).iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["B"]);
+        assert!(parse_store_apps("").is_empty());
+        assert!(parse_store_apps("lixo").is_empty());
     }
 
     #[test]

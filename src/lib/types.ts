@@ -160,3 +160,49 @@ export interface VaultView {
 }
 
 export type VaultField = "username" | "password" | "totp";
+
+// ---- Desinstalar
+
+export interface InstalledApp {
+  id: string;
+  name: string;
+  publisher: string | null;
+  version: string | null;
+  installLocation: string | null;
+  sizeKb: number | null;
+  installDate: string | null;
+  kind: "win32" | "store";
+}
+
+export type LeftoverKind = "folder" | "shortcut" | "registry";
+
+export interface Leftover {
+  id: string;
+  kind: LeftoverKind;
+  path: string;
+  sizeBytes: number;
+  confidence: "certain" | "maybe";
+  needsAdmin: boolean;
+}
+
+export interface ScanResult {
+  leftovers: Leftover[];
+  stillInstalled: boolean;
+}
+
+export interface DeleteSummary {
+  freedBytes: number;
+  freedText: string;
+  deleted: number;
+  failed: { path: string; reason: string }[];
+  backupDir: string | null;
+}
+
+/** Tamanho para ler: "1,5 GB", "320 MB", "12 KB" (igual ao Rust). */
+export function formatSize(bytes: number): string {
+  const KB = 1024, MB = KB * 1024, GB = MB * 1024;
+  if (bytes >= GB) return `${(Math.round((bytes * 10) / GB) / 10).toFixed(1).replace(".", ",")} GB`;
+  if (bytes >= MB) return `${Math.round(bytes / MB)} MB`;
+  if (bytes <= 0) return "0 KB";
+  return `${Math.ceil(bytes / KB)} KB`;
+}

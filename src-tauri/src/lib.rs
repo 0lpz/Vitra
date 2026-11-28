@@ -4,6 +4,7 @@ mod commands;
 mod files_cmds;
 mod library_cmds;
 mod log;
+mod uninstall_cmds;
 mod vault_cmds;
 mod win;
 mod shortcut;
@@ -42,6 +43,17 @@ pub struct AppState {
     pub vault: Mutex<vault_cmds::VaultState>,
 }
 
+/// Modo `--cleanup` (como administrador): apaga os itens recebidos e sai.
+pub fn cleanup_main(args: &[String]) -> i32 {
+    if let Ok(dir) = std::env::var("LOCALAPPDATA") {
+        log::init(PathBuf::from(dir).join("Vitra"));
+    }
+    match args {
+        [payload, result] => win::uninstall::cleanup_main(payload, result),
+        _ => 2,
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Precisa ser o primeiro plugin: uma segunda execução só mostra o pop-up.
@@ -55,6 +67,11 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            uninstall_cmds::uninstall_list,
+            uninstall_cmds::uninstall_run,
+            uninstall_cmds::uninstall_status,
+            uninstall_cmds::uninstall_scan,
+            uninstall_cmds::uninstall_delete,
             library_cmds::get_library,
             library_cmds::get_discovered,
             library_cmds::rediscover,
@@ -127,6 +144,7 @@ pub fn run() {
                 ),
                 vault: Mutex::new(vault_cmds::VaultState::default()),
             });
+            app.manage(uninstall_cmds::UninstallState::default());
             library_cmds::spawn_discovery(app.handle().clone());
             vault_cmds::spawn_auto_lock(app.handle().clone());
 

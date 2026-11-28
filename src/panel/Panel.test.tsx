@@ -18,6 +18,13 @@ function setup(over: Partial<Parameters<typeof Panel>[0]> = {}) {
 }
 
 describe("Panel", () => {
+  it("aba Desinstalar mostra o conteúdo dela", async () => {
+    setup({ uninstallSection: <p>lista de programas</p> });
+    await userEvent.click(screen.getByRole("button", { name: "Desinstalar" }));
+    expect(screen.getByRole("heading", { name: "Desinstalar" })).toBeInTheDocument();
+    expect(screen.getByText("lista de programas")).toBeInTheDocument();
+  });
+
   it("abre em Configurações quando há erro de atalho", () => {
     setup({ hotkeyError: "Não consegui usar o atalho Alt+Space. Escolha outro." });
     expect(screen.getByLabelText("Atalho para abrir o Vitra")).toBeInTheDocument();
