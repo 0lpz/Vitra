@@ -63,6 +63,14 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/smoke.ps1
 
+      - name: Guardar as fotos do pop-up
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vitra-fotos-do-popup
+          path: ${{ runner.temp }}/popup-*.png
+          if-no-files-found: ignore
+
   integracao:
     name: Testes no Windows de verdade
     runs-on: windows-latest

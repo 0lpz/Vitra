@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { createRoot } from "react-dom/client";
+import { ErrorBoundary } from "./ErrorBoundary";
 import "./theme/tokens.css";
 import * as api from "./lib/api";
 import { EMPTY_LIBRARY, type Discovered, type Library, type Settings } from "./lib/types";
@@ -41,6 +42,9 @@ function useLibrary(): { library: Library; discovered: Discovered[] } {
 
 function QuickApp() {
   const settings = useSettings();
+  useEffect(() => {
+    document.body.dataset.glass = settings?.glass ?? "acrylic";
+  }, [settings?.glass]);
   const vault = useVault();
   const { library, discovered } = useLibrary();
   const [nonce, setNonce] = useState(0);
@@ -178,7 +182,11 @@ function PanelApp() {
 const label = api.currentWindowLabel();
 document.body.classList.add(`window-${label}`);
 void api.frontendReady(label);
+window.addEventListener("error", (e) => void api.frontendLog(label, `erro: ${e.message} (${e.filename}:${e.lineno})`));
+window.addEventListener("unhandledrejection", (e) => void api.frontendLog(label, `promessa recusada: ${String(e.reason)}`));
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>{label === "quick" ? <QuickApp /> : <PanelApp />}</StrictMode>,
+  <StrictMode>
+    <ErrorBoundary onError={(m) => void api.frontendLog(label, m)}>{label === "quick" ? <QuickApp /> : <PanelApp />}</ErrorBoundary>
+  </StrictMode>,
 );

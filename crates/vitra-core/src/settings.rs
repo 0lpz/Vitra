@@ -65,7 +65,12 @@ pub struct Settings {
     pub web_shortcuts: Vec<WebShortcut>,
     /// Minutos sem uso até o cofre de senhas travar sozinho.
     pub vault_lock_minutes: u32,
+    /// Efeito de vidro do pop-up: `acrylic`, `mica` ou `none` (só translúcido).
+    pub glass: String,
 }
+
+/// Efeitos de vidro disponíveis (o primeiro é o padrão).
+pub const GLASS_CHOICES: [&str; 3] = ["acrylic", "mica", "none"];
 
 /// Opções de tempo para travar o cofre.
 pub const VAULT_LOCK_CHOICES: [u32; 4] = [1, 5, 15, 30];
@@ -79,6 +84,7 @@ impl Default for Settings {
             autostart: true,
             web_shortcuts: default_shortcuts(),
             vault_lock_minutes: 5,
+            glass: GLASS_CHOICES[0].into(),
         }
     }
 }
@@ -92,6 +98,9 @@ pub fn load(path: &Path) -> Settings {
     }
     if !VAULT_LOCK_CHOICES.contains(&s.vault_lock_minutes) {
         s.vault_lock_minutes = 5;
+    }
+    if !GLASS_CHOICES.contains(&s.glass.as_str()) {
+        s.glass = GLASS_CHOICES[0].into();
     }
     s
 }
@@ -136,6 +145,7 @@ mod tests {
             autostart: false,
             web_shortcuts: default_shortcuts(),
             vault_lock_minutes: 5,
+            glass: GLASS_CHOICES[0].into(),
         }
     }
 
@@ -311,5 +321,18 @@ mod tests {
         assert_eq!(load(&p).vault_lock_minutes, 15);
         fs::write(&p, r#"{"vaultLockMinutes":999}"#).unwrap();
         assert_eq!(load(&p).vault_lock_minutes, 5);
+    }
+
+    #[test]
+    fn glass_default_and_sanitized() {
+        assert_eq!(Settings::default().glass, "acrylic");
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        fs::write(&p, r#"{"hotkey":"Ctrl+K"}"#).unwrap();
+        assert_eq!(load(&p).glass, "acrylic");
+        fs::write(&p, r#"{"glass":"none"}"#).unwrap();
+        assert_eq!(load(&p).glass, "none");
+        fs::write(&p, r#"{"glass":"hologram"}"#).unwrap();
+        assert_eq!(load(&p).glass, "acrylic");
     }
 }

@@ -3,6 +3,7 @@ mod bw;
 mod commands;
 mod files_cmds;
 mod library_cmds;
+mod log;
 mod vault_cmds;
 mod win;
 mod shortcut;
@@ -28,6 +29,8 @@ pub struct AppState {
     pub hotkey_error: Mutex<Option<String>>,
     /// Quando o pop-up foi escondido por perder o foco (evita reabrir no mesmo clique da bandeja).
     pub last_blur_hide: Mutex<Option<Instant>>,
+    /// Quando o pop-up foi mostrado por último (para ignorar o piscar de foco do atalho).
+    pub last_shown: Mutex<Option<Instant>>,
     pub library: Mutex<Library>,
     pub library_path: PathBuf,
     /// Apps do Menu Iniciar e da Store (preenchido em segundo plano).
@@ -70,6 +73,7 @@ pub fn run() {
             files_cmds::open_path,
             files_cmds::reveal_path,
             smoke::frontend_ready,
+            log::frontend_log,
             vault_cmds::vault_status,
             vault_cmds::vault_login,
             vault_cmds::vault_login_apikey,
@@ -109,6 +113,7 @@ pub fn run() {
                 settings_path,
                 hotkey_error: Mutex::new(None),
                 last_blur_hide: Mutex::new(None),
+                last_shown: Mutex::new(None),
                 library: Mutex::new(load_library(&library_path)),
                 library_path,
                 discovered: Mutex::new(Vec::new()),
@@ -124,8 +129,15 @@ pub fn run() {
             library_cmds::spawn_discovery(app.handle().clone());
             vault_cmds::spawn_auto_lock(app.handle().clone());
 
+            log::init(app.path().local_data_dir()?.join("Vitra"));
+            log::info(format!(
+                "Vitra {} iniciado (atalho {}, vidro {})",
+                env!("CARGO_PKG_VERSION"),
+                loaded.hotkey,
+                loaded.glass
+            ));
             if let Some(quick) = app.get_webview_window(windows::QUICK) {
-                windows::apply_glass(&quick);
+                windows::apply_glass(&quick, &loaded.glass);
             }
             tray::create(app.handle())?;
 

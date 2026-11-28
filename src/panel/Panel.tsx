@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ACCENTS, ACCENT_NAMES, EVERYTHING_MESSAGE, VAULT_LOCK_CHOICES, type EverythingStatus, type Settings } from "../lib/types";
+import { ACCENTS, ACCENT_NAMES, EVERYTHING_MESSAGE, GLASS_CHOICES, VAULT_LOCK_CHOICES, type EverythingStatus, type Settings } from "../lib/types";
 import { formatHotkey } from "../quick/QuickLauncher";
 import "./Panel.css";
 
@@ -166,6 +166,25 @@ export function Panel({ settings, hotkeyError, initialSection, onSave, itemsSect
                   />
                 ))}
               </div>
+            </div>
+
+            <div className="panel-row">
+              <div className="panel-row-text">
+                <label htmlFor="glass">Efeito de vidro do pop-up</label>
+                <span className="panel-hint">Se o pop-up aparecer cinza ou vazio, escolha "Nenhum".</span>
+              </div>
+              <select
+                id="glass"
+                className="panel-select"
+                value={current.glass ?? "acrylic"}
+                onChange={(e) => apply({ ...current, glass: e.target.value as Settings["glass"] }, "Efeito de vidro salvo.")}
+              >
+                {GLASS_CHOICES.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="panel-row">

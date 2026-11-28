@@ -3,7 +3,7 @@
 use tauri::{AppHandle, Emitter, State};
 use vitra_core::{
     hotkey,
-    settings::{self, plan_save, validate_shortcut, Settings, ACCENTS, VAULT_LOCK_CHOICES},
+    settings::{self, plan_save, validate_shortcut, Settings, ACCENTS, GLASS_CHOICES, VAULT_LOCK_CHOICES},
 };
 
 use crate::{shortcut, windows, AppState};
@@ -36,6 +36,9 @@ pub fn save_settings(
     }
     if !VAULT_LOCK_CHOICES.contains(&next.vault_lock_minutes) {
         return Err("Tempo de bloqueio inválido.".into());
+    }
+    if !GLASS_CHOICES.contains(&next.glass.as_str()) {
+        return Err("Efeito de vidro inválido.".into());
     }
     // Cada palavra-chave é validada contra as outras da lista.
     let mut shortcuts = Vec::with_capacity(next.web_shortcuts.len());
@@ -84,6 +87,11 @@ pub fn save_settings(
         *state.hotkey_error.lock().unwrap() = None;
     }
     *state.settings.lock().unwrap() = next.clone();
+    if current.glass != next.glass {
+        if let Some(quick) = tauri::Manager::get_webview_window(&app, crate::windows::QUICK) {
+            crate::windows::apply_glass(&quick, &next.glass);
+        }
+    }
     let _ = app.emit("settings-changed", next.clone());
     Ok(next)
 }
