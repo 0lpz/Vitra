@@ -39,3 +39,6 @@ button { font: inherit; color: inherit; }
 /* O pop-up é transparente para o vidro nativo do Windows aparecer; o painel tem fundo próprio. */
 body.window-quick { background: transparent; }
 body.window-panel { background: #141822; }
+
+/* Sem vidro nativo, o pop-up fica um pouco mais opaco para continuar legível. */
+body[data-glass="none"] { --glass-bg: rgba(26, 31, 43, 0.92); }

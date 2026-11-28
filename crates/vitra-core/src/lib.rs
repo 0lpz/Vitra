@@ -6,4 +6,5 @@ pub mod library;
 pub mod settings;
 pub mod store;
 pub mod system;
+pub mod timefmt;
 pub mod vault;

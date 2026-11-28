@@ -14,12 +14,23 @@ pub const PANEL: &str = "panel";
 const QUICK_W: u32 = 720;
 const QUICK_H: u32 = 452;
 
-/// Vidro nativo: Mica no Windows 11, Acrílico como alternativa (Windows 10).
-pub fn apply_glass(window: &WebviewWindow) {
-    if window_vibrancy::apply_mica(window, Some(true)).is_err() {
-        let _ = window_vibrancy::apply_acrylic(window, Some((26, 31, 43, 180)));
-    }
+/// Aplica o efeito de vidro escolhido (`acrylic`, `mica` ou `none`), limpando o anterior.
+/// "none" deixa só a translucidez do próprio desenho (a opção segura se o vidro falhar).
+pub fn apply_glass(window: &WebviewWindow, mode: &str) {
+    let _ = window_vibrancy::clear_mica(window);
+    let _ = window_vibrancy::clear_acrylic(window);
+    let _ = window_vibrancy::clear_blur(window);
+    let result = match mode {
+        "none" => Ok(()),
+        "mica" => window_vibrancy::apply_mica(window, Some(true)),
+        _ => window_vibrancy::apply_acrylic(window, Some((26, 31, 43, 160))),
+    };
+    crate::log::info(format!("vidro: {mode} → {result:?}"));
 }
+
+/// Janela em que um "perdeu o foco" logo depois de mostrar o pop-up é ignorado:
+/// o Windows mexe no foco quando o atalho tem a tecla Alt.
+const BLUR_GRACE: Duration = Duration::from_millis(500);
 
 /// Centraliza o pop-up no monitor onde está o mouse.
 fn position_quick(app: &AppHandle, window: &WebviewWindow) {
@@ -44,9 +55,11 @@ fn position_quick(app: &AppHandle, window: &WebviewWindow) {
 pub fn show_quick(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(QUICK) {
         position_quick(app, &w);
-        let _ = w.show();
-        let _ = w.set_focus();
+        *app.state::<AppState>().last_shown.lock().unwrap() = Some(Instant::now());
+        let shown = w.show();
+        let focused = w.set_focus();
         let _ = app.emit_to(QUICK, "quick-shown", ());
+        crate::log::info(format!("pop-up mostrado (show={shown:?}, foco={focused:?})"));
     }
 }
 
@@ -60,6 +73,13 @@ pub fn hide_quick(app: &AppHandle) {
 pub fn hide_after_blur(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(QUICK) {
         if w.is_visible().unwrap_or(false) {
+            let since_shown = (*app.state::<AppState>().last_shown.lock().unwrap()).map(|t| t.elapsed());
+            if since_shown.is_some_and(|d| d < BLUR_GRACE) {
+                crate::log::info(format!("perda de foco ignorada ({} ms depois de mostrar); pedindo o foco de volta", since_shown.unwrap().as_millis()));
+                let _ = w.set_focus();
+                return;
+            }
+            crate::log::info("pop-up escondido (perdeu o foco)");
             *app.state::<AppState>().last_blur_hide.lock().unwrap() = Some(Instant::now());
             let _ = w.hide();
         }
@@ -69,6 +89,7 @@ pub fn hide_after_blur(app: &AppHandle) {
 pub fn toggle_quick(app: &AppHandle) {
     let Some(w) = app.get_webview_window(QUICK) else { return };
     if w.is_visible().unwrap_or(false) {
+        crate::log::info("pop-up escondido (alternado)");
         let _ = w.hide();
         return;
     }

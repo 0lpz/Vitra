@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import { Panel } from "./Panel";
 import type { Settings } from "../lib/types";
 
-const base: Settings = { version: 1, hotkey: "Alt+Space", accent: "#9b82ff", autostart: true, webShortcuts: [{ keyword: "yt", name: "YouTube", url: "https://www.youtube.com/results?search_query={q}" }], vaultLockMinutes: 5 };
+const base: Settings = { version: 1, hotkey: "Alt+Space", accent: "#9b82ff", autostart: true, webShortcuts: [{ keyword: "yt", name: "YouTube", url: "https://www.youtube.com/results?search_query={q}" }], vaultLockMinutes: 5, glass: "acrylic" };
 
 function setup(over: Partial<Parameters<typeof Panel>[0]> = {}) {
   const props = {
@@ -129,5 +129,13 @@ describe("Panel", () => {
     const props = setup({ initialSection: "config" });
     await userEvent.selectOptions(screen.getByLabelText("Travar o cofre depois de"), "15");
     expect(props.onSave).toHaveBeenCalledWith({ ...base, vaultLockMinutes: 15 });
+  });
+
+  it("troca o efeito de vidro do pop-up", async () => {
+    const props = setup({ initialSection: "config" });
+    const select = screen.getByLabelText("Efeito de vidro do pop-up");
+    expect(select).toHaveValue("acrylic");
+    await userEvent.selectOptions(select, "none");
+    expect(props.onSave).toHaveBeenCalledWith({ ...base, glass: "none" });
   });
 });

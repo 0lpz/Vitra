@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 0.1.1 — correção do pop-up em branco
+
+- **Pop-up cinza/vazio em alguns PCs:** novo seletor **"Efeito de vidro do pop-up"** em Configurações (Acrílico, Mica ou Nenhum). O padrão agora é o Acrílico. Se o pop-up aparecer vazio, escolha **Nenhum**.
+- Se algo der errado ao desenhar uma janela, o erro aparece **escrito na janela** (em vez de ficar em branco).
+- **Registro de eventos** em `%LOCALAPPDATA%\Vitra\vitra.log` (atalho, pop-up, efeito de vidro e erros), para ajudar a descobrir problemas. Nunca guarda senhas nem o que você digita.
+- O pop-up deixa de se esconder sozinho no instante em que abre pelo atalho `Alt+Espaço` (o Windows mexe no foco nesse momento).
+
 ## 0.1.0 — primeira versão pública
 
 - **Pop-up de vidro** com `Alt+Espaço`, abre junto com o Windows e fica na bandeja.

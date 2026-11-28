@@ -163,3 +163,7 @@ export const BITWARDEN_VAULT = "https://vault.bitwarden.com";
 
 /** Avisa o Rust que esta janela carregou (usado pelo teste automático do app instalado). */
 export const frontendReady = (label: string) => invoke("frontend_ready", { label }).catch(() => {});
+
+/** Manda um erro da interface para o registro do Vitra (`vitra.log`). */
+export const frontendLog = (label: string, message: string) =>
+  invoke("frontend_log", { label, message }).catch(() => {});

@@ -14,4 +14,5 @@ pub fn note(line: &str) {
 #[tauri::command]
 pub fn frontend_ready(label: String) {
     note(&format!("ready:{label}"));
+    crate::log::info(format!("janela {label} carregou"));
 }

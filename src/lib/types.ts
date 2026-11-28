@@ -14,7 +14,15 @@ export interface Settings {
   webShortcuts: WebShortcut[];
   /** Minutos sem uso até o cofre travar (1, 5, 15 ou 30). */
   vaultLockMinutes: number;
+  /** Efeito de vidro do pop-up. */
+  glass: "acrylic" | "mica" | "none";
 }
+
+export const GLASS_CHOICES: { id: Settings["glass"]; label: string; hint: string }[] = [
+  { id: "acrylic", label: "Acrílico (vidro fosco)", hint: "O padrão." },
+  { id: "mica", label: "Mica (Windows 11)", hint: "Cores suaves do papel de parede." },
+  { id: "none", label: "Nenhum (só translúcido)", hint: "Use se o pop-up aparecer cinza ou vazio." },
+];
 
 export const VAULT_LOCK_CHOICES = [1, 5, 15, 30] as const;
 

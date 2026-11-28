@@ -7,6 +7,7 @@ use crate::windows;
 
 pub fn handler(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
     if event.state() == ShortcutState::Pressed {
+        crate::log::info("atalho pressionado");
         windows::toggle_quick(app);
     }
 }
@@ -17,9 +18,12 @@ fn unavailable(hotkey: &str) -> String {
 
 /// Registra o atalho (já normalizado). Devolve a mensagem para o usuário se falhar.
 pub fn register(app: &AppHandle, hotkey: &str) -> Result<(), String> {
-    app.global_shortcut()
-        .register(hotkey)
-        .map_err(|_| unavailable(hotkey))
+    let result = app.global_shortcut().register(hotkey);
+    match &result {
+        Ok(()) => crate::log::info(format!("atalho {hotkey} registrado")),
+        Err(e) => crate::log::info(format!("atalho {hotkey} NÃO registrado: {e}")),
+    }
+    result.map_err(|_| unavailable(hotkey))
 }
 
 /// Troca o atalho. Se o novo falhar, o antigo volta a funcionar.
