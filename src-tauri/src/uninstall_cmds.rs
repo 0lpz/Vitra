@@ -105,10 +105,14 @@ pub async fn uninstall_delete(app: AppHandle, id: String, leftover_ids: Vec<Stri
     let target = find_app(&app, &id)?;
     let chosen = {
         let state = app.state::<UninstallState>();
-        let scan = state.scan.lock().unwrap();
-        match scan.as_ref() {
-            Some((scan_id, items)) if scan_id == &id => select_leftovers(items, &leftover_ids)?,
-            _ => return Err("Item desconhecido. Faça a varredura de novo.".into()),
+        // A varredura é usada uma vez só: um segundo clique não apaga de novo.
+        let mut scan = state.scan.lock().unwrap();
+        match scan.take() {
+            Some((scan_id, items)) if scan_id == id => select_leftovers(&items, &leftover_ids)?,
+            other => {
+                *scan = other;
+                return Err("Item desconhecido. Faça a varredura de novo.".into());
+            }
         }
     };
     let backups = backup_dir(&app);
@@ -116,7 +120,7 @@ pub async fn uninstall_delete(app: AppHandle, id: String, leftover_ids: Vec<Stri
         let env = w::scan_env();
         let (admin, here): (Vec<Leftover>, Vec<Leftover>) = chosen.iter().cloned().partition(|l| l.needs_admin);
         let mut results = w::delete_here(&here, &env, &backups, &target.name);
-        results.extend(w::delete_elevated(&admin, &backups, &target.name));
+        results.extend(w::delete_elevated(&admin, &target.name));
         let mut freed = 0;
         let mut deleted = 0;
         let mut failed = Vec::new();
@@ -141,6 +145,5 @@ pub async fn uninstall_delete(app: AppHandle, id: String, leftover_ids: Vec<Stri
         }
     })
     .await?;
-    *app.state::<UninstallState>().scan.lock().unwrap() = None;
     Ok(summary)
 }

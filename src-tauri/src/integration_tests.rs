@@ -204,8 +204,13 @@ fn uninstall_fake_app_removes_only_its_leftovers() {
     for (id, r) in w::delete_here(&here, &scan_env, &backups, FAKE) {
         assert!(r.is_ok(), "{id}: {r:?}");
     }
-    let result_file = std::env::temp_dir().join("vitra-teste-cleanup.json");
-    let payload = w::cleanup_payload(&admin, &backups, FAKE);
+    // A cópia de administrador só escreve o resultado na pasta do Vitra.
+    let cleanup_dir = env("LOCALAPPDATA").join(r"Vitra\cleanup");
+    std::fs::create_dir_all(&cleanup_dir).unwrap();
+    let result_file = cleanup_dir.join("teste.json");
+    let _ = std::fs::remove_file(&result_file);
+    assert_eq!(w::cleanup_main(&w::cleanup_payload(&admin, FAKE), &std::env::temp_dir().join("x.json").display().to_string()), 3);
+    let payload = w::cleanup_payload(&admin, FAKE);
     assert_eq!(w::cleanup_main(&payload, &result_file.display().to_string()), 0);
     let admin_results: Vec<(String, Option<String>)> =
         serde_json::from_str(&std::fs::read_to_string(&result_file).unwrap()).unwrap();
@@ -219,6 +224,13 @@ fn uninstall_fake_app_removes_only_its_leftovers() {
     assert!(unrelated.join("guardar.txt").exists(), "apagou outra pasta!");
     let reg_backups: Vec<_> = std::fs::read_dir(&backups).unwrap().flatten().collect();
     assert!(reg_backups.iter().any(|e| e.file_name().to_string_lossy().ends_with(".reg")), "sem backup .reg");
+    // A cópia de administrador recusa o perfil do usuário, mesmo se pedirem.
+    let mut in_profile = found.iter().find(|l| !l.needs_admin && l.kind == LeftoverKind::Folder).unwrap().clone();
+    write_file(&neighbour.join("guardar.txt"));
+    in_profile.path = neighbour.display().to_string();
+    let _ = std::fs::remove_file(&result_file);
+    assert_eq!(w::cleanup_main(&w::cleanup_payload(&[in_profile], FAKE), &result_file.display().to_string()), 0);
+    assert!(neighbour.join("guardar.txt").exists(), "a cópia de administrador apagou algo do perfil!");
 
     // 5. Um id inventado nunca passa; e um caminho protegido nunca é apagado.
     assert!(vitra_core::leftovers::select_leftovers(&found, &["l:inventado".into()]).is_err());

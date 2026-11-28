@@ -128,11 +128,29 @@ pub fn dedupe_apps(apps: Vec<InstalledApp>) -> Vec<InstalledApp> {
 /// Separa o executável dos argumentos de um `UninstallString`.
 /// `MsiExec.exe /I{GUID}` vira `/X{GUID}` (o `/I` reinstalaria).
 pub fn split_command(cmd: &str) -> Option<(String, String)> {
+    split_command_with(cmd, |_| false)
+}
+
+/// Como [`split_command`], mas sem aspas tenta, do mais curto ao mais longo,
+/// cada pedaço até um espaço que `is_file` diga existir
+/// (`C:\Program Files\Foo Tools\un.bat /x`), como o próprio Windows faz.
+pub fn split_command_with(cmd: &str, is_file: impl Fn(&str) -> bool) -> Option<(String, String)> {
     let cmd = cmd.trim();
     if cmd.is_empty() {
         return None;
     }
-    let (exe, args) = if let Some(rest) = cmd.strip_prefix('"') {
+    let existing = (!cmd.starts_with('"'))
+        .then(|| {
+            cmd.char_indices()
+                .filter(|(_, c)| *c == ' ')
+                .map(|(i, _)| i)
+                .chain([cmd.len()])
+                .find(|&i| is_file(&cmd[..i]))
+        })
+        .flatten();
+    let (exe, args) = if let Some(i) = existing {
+        (cmd[..i].to_string(), cmd[i..].trim().to_string())
+    } else if let Some(rest) = cmd.strip_prefix('"') {
         let end = rest.find('"')?;
         (rest[..end].to_string(), rest[end + 1..].trim().to_string())
     } else {
@@ -281,6 +299,20 @@ mod tests {
         );
         assert_eq!(split_command("cmd /c exit 0"), Some(("cmd".into(), "/c exit 0".into())));
         assert_eq!(split_command("   "), None);
+    }
+
+    #[test]
+    fn split_command_finds_unquoted_path_with_spaces() {
+        let exists = |p: &str| p == r"C:\Program Files\Foo Tools\un.bat";
+        assert_eq!(
+            split_command_with(r"C:\Program Files\Foo Tools\un.bat /x", exists),
+            Some((r"C:\Program Files\Foo Tools\un.bat".into(), "/x".into()))
+        );
+        let exists = |p: &str| p == r"C:\Apps\Foo.exe Tools\uninstall.exe";
+        assert_eq!(
+            split_command_with(r"C:\Apps\Foo.exe Tools\uninstall.exe /S", exists),
+            Some((r"C:\Apps\Foo.exe Tools\uninstall.exe".into(), "/S".into()))
+        );
     }
 
     #[test]

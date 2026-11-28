@@ -24,6 +24,9 @@ pub struct ScanEnv {
     pub desktops: Vec<String>,
     pub user_profile: String,
     pub windows_dir: String,
+    /// Pastas conhecidas do usuário (Documentos, OneDrive…, inclusive se
+    /// redirecionadas para outro disco): nada dentro delas, nem quem as contém.
+    pub extra_protected: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,10 +67,29 @@ pub struct SeenDir {
 // ---------------------------------------------------------------- caminhos
 
 fn norm(path: &str) -> String {
+    if is_registry(path) {
+        // Em nomes de chave, `/` é um caractere comum (não é separador).
+        return path.trim().to_lowercase().trim_end_matches('\\').to_string();
+    }
     let p = path.trim().replace('/', "\\").to_lowercase();
-    let p = p.trim_end_matches('\\');
-    // `\\?\C:\x` → `c:\x`
-    p.strip_prefix(r"\\?\").unwrap_or(p).to_string()
+    p.trim_end_matches('\\').to_string()
+}
+
+/// Cada pedaço do caminho está escrito do jeito "normal"? Recusa o que o
+/// Windows leria diferente do texto: `.`/`..`, pedaço vazio (`\\`), ponto ou
+/// espaço no fim (`Windows.`), nome curto 8.3 (`PROGRA~1`), curingas e
+/// caracteres proibidos.
+fn has_plain_segments(p: &str) -> bool {
+    p.get(3..).is_some_and(|rest| {
+        rest.split('\\').all(|seg| {
+            !seg.is_empty()
+                && seg != "."
+                && seg != ".."
+                && !seg.ends_with(['.', ' '])
+                && !seg.starts_with(' ')
+                && !seg.chars().any(|c| c.is_control() || "~*?\"<>|:".contains(c))
+        })
+    })
 }
 
 fn is_same(a: &str, b: &str) -> bool {
@@ -98,7 +120,7 @@ fn parent(path: &str) -> String {
 }
 
 fn is_registry(path: &str) -> bool {
-    let p = norm(path);
+    let p = path.trim().to_lowercase();
     p.starts_with("hkcu\\") || p.starts_with("hklm\\") || p == "hkcu" || p == "hklm"
 }
 
@@ -175,18 +197,27 @@ const PERSONAL: [&str; 15] = [
     "3d objects",
 ];
 
+/// Pastas pessoais com nome variável ("OneDrive - Empresa").
+const PERSONAL_PREFIXES: [&str; 1] = ["onedrive"];
+
 /// Um caminho que nunca pode ser apagado pelo Vitra.
 pub fn is_protected(path: &str, env: &ScanEnv) -> bool {
     if is_registry(path) {
         return is_protected_key(path);
     }
+    // Sem saber onde ficam o Windows e o perfil, nada é seguro.
+    if env.windows_dir.trim().is_empty() || env.user_profile.trim().is_empty() || env.program_files.is_empty() {
+        return true;
+    }
+    let raw = path.trim().replace('/', "\\");
     let p = norm(path);
     let b = p.as_bytes();
     // Só caminhos absolutos com letra de disco; raízes de disco nunca.
     if b.len() < 4 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
         return true;
     }
-    if p.contains("\\..\\") || p.ends_with("\\..") || p.contains("\\.\\") {
+    // O texto original também (antes de tirar a barra do fim).
+    if !has_plain_segments(&p) || raw.trim_end_matches('\\').len() + 1 < raw.len() || raw.contains("\\\\") {
         return true;
     }
     if is_same_or_inside(path, &env.windows_dir) {
@@ -211,10 +242,23 @@ pub fn is_protected(path: &str, env: &ScanEnv) -> bool {
         // Só um atalho solto, direto na Área de Trabalho.
         return !(norm(&parent(path)) == norm(desk) && p.ends_with(".lnk"));
     }
+    // Perfis de outras pessoas (`C:\Users\Bob`, `Default`…).
+    let users = parent(&env.user_profile);
+    if !users.is_empty() && is_inside(path, &users) && !is_inside(path, &env.user_profile) {
+        return true;
+    }
+    // Pastas conhecidas (inclusive redirecionadas) e quem as contém.
+    if env.extra_protected.iter().filter(|x| !x.trim().is_empty()).any(|x| is_same_or_inside(path, x) || is_inside(x, path)) {
+        return true;
+    }
     // Pastas pessoais.
-    if !env.user_profile.trim().is_empty() && is_inside(path, &env.user_profile) {
+    if is_inside(path, &env.user_profile) {
         let first = first_below(path, &env.user_profile);
-        if PERSONAL.contains(&first.as_str()) || first == "desktop" || first == "área de trabalho" {
+        if PERSONAL.contains(&first.as_str())
+            || PERSONAL_PREFIXES.iter().any(|x| first.starts_with(x))
+            || first == "desktop"
+            || first == "área de trabalho"
+        {
             return true;
         }
     }
@@ -258,9 +302,9 @@ fn is_protected_key(path: &str) -> bool {
     match segs.first() {
         None => true,
         Some(first) => {
-            const SYSTEM: [&str; 9] = [
+            const SYSTEM: [&str; 10] = [
                 "microsoft", "classes", "policies", "wow6432node", "clients",
-                "registeredapplications", "intel", "nvidia corporation", "odbc",
+                "registeredapplications", "intel", "nvidia corporation", "odbc", "appdatalow",
             ];
             SYSTEM.contains(first) || segs.len() > 2
         }
@@ -315,17 +359,30 @@ fn is_usable_key(k: &str) -> bool {
     k.len() >= 3 && !GENERIC.contains(&k) && !k.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Formas normalizadas do nome do programa que contam como "o mesmo nome".
-pub fn name_keys(app: &InstalledApp) -> Vec<String> {
-    let mut keys = vec![normalize(&app.name)];
-    let stripped: Vec<&str> = app
-        .name
+fn strip_tokens(name: &str, version: bool) -> String {
+    let kept: Vec<&str> = name
         .split([' ', '-', '_'])
-        .filter(|t| !t.is_empty() && !is_version_token(t) && !is_arch_token(t))
+        .filter(|t| !t.is_empty() && !is_arch_token(t) && !(version && is_version_token(t)))
         .collect();
-    keys.push(normalize(&stripped.join(" ")));
+    kept.join(" ")
+}
+
+/// Nomes que são **o** nome do programa (o nome inteiro, ou sem a arquitetura).
+fn exact_keys(app: &InstalledApp) -> Vec<String> {
+    let mut keys = vec![normalize(&app.name), normalize(&strip_tokens(&app.name, false))];
     keys.retain(|k| is_usable_key(k));
     keys.dedup();
+    keys
+}
+
+/// Formas normalizadas do nome do programa: as exatas e a sem versão
+/// ("Python 3.12" → "python", que pode ser de várias versões ao mesmo tempo).
+pub fn name_keys(app: &InstalledApp) -> Vec<String> {
+    let mut keys = exact_keys(app);
+    let loose = normalize(&strip_tokens(&app.name, true));
+    if is_usable_key(&loose) && !keys.contains(&loose) {
+        keys.push(loose);
+    }
     keys
 }
 
@@ -348,9 +405,12 @@ pub fn classify_folder(name: &str, app: &InstalledApp) -> Option<Confidence> {
     if !is_usable_key(&n) {
         return None;
     }
+    if exact_keys(app).contains(&n) {
+        return Some(Confidence::Certain);
+    }
     let keys = name_keys(app);
     if keys.contains(&n) {
-        return Some(Confidence::Certain);
+        return Some(Confidence::Maybe);
     }
     for k in &keys {
         // A pasta contém o nome do programa ("SpotifyWidget")…
@@ -372,29 +432,37 @@ pub fn is_publisher_folder(name: &str, app: &InstalledApp) -> bool {
 
 /// Chaves do registro que podem ter ficado (o lado Windows confere quais existem).
 pub fn candidate_keys(app: &InstalledApp) -> Vec<String> {
-    let mut names: Vec<String> = vec![app.name.trim().to_string()];
-    let stripped: Vec<&str> = app
-        .name
-        .split(' ')
-        .filter(|t| !t.is_empty() && !is_version_token(t) && !is_arch_token(t))
-        .collect();
-    names.push(stripped.join(" "));
-    names.retain(|n| is_usable_key(&normalize(n)) && !n.contains('\\'));
-    names.dedup();
+    candidate_keys_with_confidence(app).into_iter().map(|(k, _)| k).collect()
+}
+
+fn candidate_keys_with_confidence(app: &InstalledApp) -> Vec<(String, Confidence)> {
+    let mut names: Vec<(String, Confidence)> = vec![
+        (app.name.trim().to_string(), Confidence::Certain),
+        (strip_tokens(app.name.trim(), false), Confidence::Certain),
+        (strip_tokens(app.name.trim(), true), Confidence::Maybe),
+    ];
+    names.retain(|(n, _)| is_usable_key(&normalize(n)) && !n.contains('\\'));
+    let mut seen: Vec<String> = Vec::new();
+    names.retain(|(n, _)| {
+        let k = n.to_lowercase();
+        let fresh = !seen.contains(&k);
+        seen.push(k);
+        fresh
+    });
     let publisher = app.publisher.as_deref().map(str::trim).filter(|p| {
         !p.contains('\\') && is_usable_key(&normalize(p))
     });
     let mut out = Vec::new();
     for hive in [r"HKCU\Software", r"HKLM\Software", r"HKLM\Software\WOW6432Node"] {
-        for n in &names {
-            out.push(format!(r"{hive}\{n}"));
+        for (n, c) in &names {
+            out.push((format!(r"{hive}\{n}"), *c));
             if let Some(p) = publisher {
-                out.push(format!(r"{hive}\{p}\{n}"));
+                out.push((format!(r"{hive}\{p}\{n}"), *c));
             }
         }
     }
     if let Some(k) = &app.registry_key {
-        out.push(k.clone());
+        out.push((k.clone(), Confidence::Certain));
     }
     out
 }
@@ -415,12 +483,17 @@ fn needs_admin(path: &str, env: &ScanEnv) -> bool {
 
 /// Monta a lista de sobras a partir do que o lado Windows encontrou.
 ///
-/// - `dirs`: pastas candidatas (filhas das raízes, e filhas da pasta da empresa);
+/// - `dirs`: pastas candidatas (filhas das raízes, filhas da pasta da empresa
+///   e a pasta de instalação);
 /// - `shortcuts`: arquivos `.lnk` da Área de Trabalho e do Menu Iniciar;
 /// - `keys`: chaves de [`candidate_keys`] que existem;
-/// - `other_installs`: pastas de instalação dos **outros** programas;
+/// - `other_installs`: pastas dos **outros** programas (instalação, ícone,
+///   desinstalador): nada que as contenha ou esteja dentro delas entra;
+/// - `other_apps`: os outros programas instalados: o que também poderia ser
+///   deles (mesmo nome, outra versão ou edição) não entra;
 /// - `still_installed`: o programa ainda aparece como instalado (o
 ///   desinstalador falhou ou foi cancelado): nada vem marcado.
+#[allow(clippy::too_many_arguments)]
 pub fn find_leftovers(
     app: &InstalledApp,
     env: &ScanEnv,
@@ -428,10 +501,19 @@ pub fn find_leftovers(
     shortcuts: &[SeenDir],
     keys: &[String],
     other_installs: &[String],
+    other_apps: &[InstalledApp],
     still_installed: bool,
 ) -> Vec<Leftover> {
     let mut out: Vec<Leftover> = Vec::new();
     let roots = all_roots(env);
+    let others: Vec<&InstalledApp> = other_apps.iter().filter(|o| o.id != app.id).collect();
+    let claimed_by_other = |name: &str| others.iter().any(|o| classify_folder(name, o).is_some());
+    let touches_other_install = |path: &str| {
+        other_installs
+            .iter()
+            .filter(|o| !o.trim().is_empty())
+            .any(|o| is_same_or_inside(o, path) || is_inside(path, o))
+    };
     let install = app.install_location.as_deref().filter(|p| !p.trim().is_empty());
     let mut push = |kind, path: &str, size_bytes, confidence| {
         if is_protected(path, env) || out.iter().any(|l: &Leftover| is_same(&l.path, path)) {
@@ -449,12 +531,21 @@ pub fn find_leftovers(
     };
 
     for d in dirs {
-        // Nunca uma pasta que contém (ou é) a instalação de outro programa.
-        if other_installs.iter().any(|o| is_same_or_inside(o, &d.path)) {
+        if touches_other_install(&d.path) {
             continue;
         }
+        let name = last_seg(&d.path);
         if install.is_some_and(|i| is_same(&d.path, i)) {
-            push(LeftoverKind::Folder, &d.path, d.size_bytes, Confidence::Certain);
+            // A pasta de instalação: com o nome do programa, "com certeza";
+            // com outro nome, só "talvez", e nunca logo abaixo da raiz do disco
+            // ou com nome genérico (`D:\Games`, `...\steamapps\common`).
+            let at_drive_root = norm(&parent(&d.path)).len() <= 2;
+            match classify_folder(&name, app) {
+                Some(_) if claimed_by_other(&name) => {}
+                Some(_) => push(LeftoverKind::Folder, &d.path, d.size_bytes, Confidence::Certain),
+                None if at_drive_root || !is_usable_key(&normalize(&name)) => {}
+                None => push(LeftoverKind::Folder, &d.path, d.size_bytes, Confidence::Maybe),
+            }
             continue;
         }
         // Só filhas das raízes (ou netas, dentro da pasta da empresa).
@@ -466,12 +557,17 @@ pub fn find_leftovers(
         if !under_root && !under_publisher {
             continue;
         }
-        let name = last_seg(&d.path);
+        if claimed_by_other(&name) {
+            continue;
+        }
         if let Some(conf) = classify_folder(&name, app) {
             push(LeftoverKind::Folder, &d.path, d.size_bytes, conf);
         } else if under_root && is_publisher_folder(&name, app) {
             // A pasta da empresa só entra se tiver apenas coisas deste programa.
-            let only_this = d.child_names.iter().all(|c| classify_folder(c, app).is_some());
+            let only_this = d
+                .child_names
+                .iter()
+                .all(|c| classify_folder(c, app).is_some() && !claimed_by_other(c));
             if only_this {
                 push(LeftoverKind::Folder, &d.path, d.size_bytes, Confidence::Maybe);
             }
@@ -483,24 +579,22 @@ pub fn find_leftovers(
         let Some(stem) = file.strip_suffix(".lnk").or_else(|| file.strip_suffix(".LNK")) else {
             continue;
         };
+        if claimed_by_other(stem) {
+            continue;
+        }
         if let Some(conf) = classify_folder(stem, app) {
             push(LeftoverKind::Shortcut, &s.path, s.size_bytes, conf);
         }
     }
 
-    // A pasta de instalação conta mesmo fora das raízes (ex.: `D:\Jogos\X`).
-    if let Some(i) = install {
-        if let Some(d) = dirs.iter().find(|d| is_same(&d.path, i)) {
-            if !other_installs.iter().any(|o| is_same_or_inside(o, i)) {
-                push(LeftoverKind::Folder, i, d.size_bytes, Confidence::Certain);
-            }
-        }
-    }
-
-    let allowed_keys = candidate_keys(app);
+    let allowed_keys = candidate_keys_with_confidence(app);
+    let others_keys: Vec<String> = others.iter().flat_map(|o| candidate_keys(o)).collect();
     for k in keys {
-        if allowed_keys.iter().any(|a| is_same(a, k)) {
-            push(LeftoverKind::Registry, k, 0, Confidence::Certain);
+        if others_keys.iter().any(|o| is_same(o, k)) {
+            continue;
+        }
+        if let Some((_, conf)) = allowed_keys.iter().find(|(a, _)| is_same(a, k)) {
+            push(LeftoverKind::Registry, k, 0, *conf);
         }
     }
 
@@ -560,6 +654,7 @@ mod tests {
             desktops: vec![r"C:\Users\Ana\Desktop".into(), r"C:\Users\Public\Desktop".into()],
             user_profile: r"C:\Users\Ana".into(),
             windows_dir: r"C:\Windows".into(),
+            extra_protected: vec![],
         }
     }
 
@@ -584,7 +679,7 @@ mod tests {
     }
 
     fn find(a: &InstalledApp, dirs: &[SeenDir]) -> Vec<Leftover> {
-        find_leftovers(a, &env(), dirs, &[], &[], &[], false)
+        find_leftovers(a, &env(), dirs, &[], &[], &[], &[], false)
     }
 
     #[test]
@@ -661,7 +756,7 @@ mod tests {
         acme.child_names = vec!["Foo".into()];
         let dirs = [acme, dir(r"C:\Program Files\Acme\Foo"), dir(r"C:\Users\Ana\AppData\Roaming\Foo")];
         let others = [r"C:\Program Files\Acme\Bar".to_string(), r"c:\users\ana\appdata\roaming\foo".to_string()];
-        let out = find_leftovers(&a, &env(), &dirs, &[], &[], &others, false);
+        let out = find_leftovers(&a, &env(), &dirs, &[], &[], &others, &[], false);
         let paths: Vec<&str> = out.iter().map(|l| l.path.as_str()).collect();
         assert_eq!(paths, [r"C:\Program Files\Acme\Foo"]);
     }
@@ -681,10 +776,16 @@ mod tests {
 
     #[test]
     fn exact_name_is_certain() {
-        let a = app("Foo Bar 2.1 (x64)", None);
+        // Sem a arquitetura ainda é o nome do programa: "com certeza".
+        let a = app("Foo Bar (x64)", None);
         let out = find(&a, &[dir(r"C:\Users\Ana\AppData\Roaming\FooBar"), dir(r"C:\Program Files\foo-bar")]);
         assert_eq!(out.len(), 2);
         assert!(out.iter().all(|l| l.confidence == Confidence::Certain && l.kind == LeftoverKind::Folder));
+        // Sem a versão pode ser de outra versão: só "talvez".
+        let a = app("Foo Bar 2.1", None);
+        let out = find(&a, &[dir(r"C:\Users\Ana\AppData\Roaming\FooBar")]);
+        assert_eq!(out[0].confidence, Confidence::Maybe);
+        assert_eq!(find(&a, &[dir(r"C:\Users\Ana\AppData\Roaming\Foo Bar 2.1")])[0].confidence, Confidence::Certain);
     }
 
     #[test]
@@ -725,18 +826,19 @@ mod tests {
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Foo".to_string(),
             r"HKCU\Software\Outro".to_string(),
         ];
-        let out = find_leftovers(&a, &env(), &[dir(r"D:\Jogos\Coisa")], &[], &keys, &[], false);
+        let out = find_leftovers(&a, &env(), &[dir(r"D:\Jogos\Coisa")], &[], &keys, &[], &[], false);
         let got: Vec<(&str, Confidence)> = out.iter().map(|l| (l.path.as_str(), l.confidence)).collect();
         assert_eq!(
             got,
             [
-                (r"D:\Jogos\Coisa", Confidence::Certain),
                 (r"HKCU\Software\Foo", Confidence::Certain),
                 (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Foo", Confidence::Certain),
+                // A pasta de instalação com outro nome: só "talvez".
+                (r"D:\Jogos\Coisa", Confidence::Maybe),
             ]
         );
         // Se ainda está instalado, nada vem como "com certeza".
-        let out = find_leftovers(&a, &env(), &[dir(r"D:\Jogos\Coisa")], &[], &keys, &[], true);
+        let out = find_leftovers(&a, &env(), &[dir(r"D:\Jogos\Coisa")], &[], &keys, &[], &[], true);
         assert!(out.iter().all(|l| l.confidence == Confidence::Maybe));
     }
 
@@ -758,7 +860,7 @@ mod tests {
             dir(r"C:\Users\Ana\Desktop\Outro.lnk"),
             dir(r"C:\Users\Ana\Desktop\Foo.txt"),
         ];
-        let out = find_leftovers(&a, &env(), &[], &lnks, &[], &[], false);
+        let out = find_leftovers(&a, &env(), &[], &lnks, &[], &[], &[], false);
         let got: Vec<(&str, bool)> = out.iter().map(|l| (l.path.as_str(), l.needs_admin)).collect();
         assert_eq!(got, [(r"C:\Users\Ana\Desktop\Foo.lnk", false), (r"C:\Users\Public\Desktop\Foo.lnk", true)]);
         assert!(out.iter().all(|l| l.kind == LeftoverKind::Shortcut));
@@ -769,7 +871,7 @@ mod tests {
         let a = app("Foo", None);
         let dirs = [dir(r"C:\Program Files\Foo"), dir(r"C:\ProgramData\Foo"), dir(r"C:\Users\Ana\AppData\Roaming\Foo")];
         let keys = [r"HKLM\Software\Foo".to_string(), r"HKCU\Software\Foo".to_string()];
-        let out = find_leftovers(&a, &env(), &dirs, &[], &keys, &[], false);
+        let out = find_leftovers(&a, &env(), &dirs, &[], &keys, &[], &[], false);
         let admin = |p: &str| out.iter().find(|l| l.path == p).unwrap().needs_admin;
         assert!(admin(r"C:\Program Files\Foo"));
         assert!(admin(r"C:\ProgramData\Foo"));
@@ -783,7 +885,100 @@ mod tests {
         let a = app("Foo", None);
         let keys = [r"HKCU\Software\Foo\Sub".to_string(), r"HKCU\Software\Bar".to_string()];
         let dirs = [dir(r"C:\Users\Ana\AppData\Roaming\Qualquer\Coisa\Foo"), dir(r"E:\Foo")];
-        assert!(find_leftovers(&a, &env(), &dirs, &[], &keys, &[], false).is_empty());
+        assert!(find_leftovers(&a, &env(), &dirs, &[], &keys, &[], &[], false).is_empty());
+    }
+
+    #[test]
+    fn protected_tricky_spellings() {
+        let e = env();
+        for p in [
+            r"C:\.", r"C:\Windows.", r"C:\\Windows", r"C:\PROGRA~1", r"C:\Program Files\.", r"C:\Users\Ana.",
+            r"C:\Program Files\Common Files.", r"C:\Program Files\WindowsApps ", r"C:\Program Files\*",
+            r"C:\Program Files\Fo?", "C:\\Program Files\\Foo\0x", r"\\?\C:\Windows", r"C:\Program Files\Foo:bar",
+        ] {
+            assert!(is_protected(p, &e), "{p}");
+        }
+        let mut a = app("Foo", None);
+        for loc in [r"C:\.", r"C:\PROGRA~1", r"C:\\Program Files"] {
+            a.install_location = Some(loc.into());
+            assert!(find(&a, &[dir(loc)]).is_empty(), "{loc}");
+        }
+    }
+
+    #[test]
+    fn protected_other_users_and_known_folders() {
+        let mut e = env();
+        e.extra_protected = vec![r"C:\Users\Ana\OneDrive - Contoso".into(), r"D:\Docs".into()];
+        for p in [
+            r"C:\Users\Bob", r"C:\Users\Bob\AppData\Roaming\Foo", r"C:\Users\Default",
+            r"C:\Users\Ana\OneDrive - Contoso\Foo", r"D:\Docs\Foo", r"D:\Docs", r"D:\",
+            r"C:\Users\Ana\OneDrive - Pessoal\Foo",
+        ] {
+            assert!(is_protected(p, &e), "{p}");
+        }
+        assert!(!is_protected(r"C:\Users\Public\Desktop\Foo.lnk", &e));
+    }
+
+    #[test]
+    fn missing_env_fails_closed() {
+        let mut e = env();
+        e.windows_dir.clear();
+        assert!(is_protected(r"C:\Program Files\Foo", &e));
+        let mut e = env();
+        e.user_profile.clear();
+        assert!(is_protected(r"C:\Program Files\Foo", &e));
+    }
+
+    #[test]
+    fn broad_install_location_is_not_certain() {
+        let mut a = app("Foo", None);
+        for loc in [r"D:\Games", r"C:\Program Files (x86)\Steam\steamapps\common", r"D:\Jogos"] {
+            a.install_location = Some(loc.into());
+            let out = find(&a, &[dir(loc)]);
+            assert!(out.iter().all(|l| l.confidence == Confidence::Maybe), "{loc}: {out:?}");
+        }
+        // Logo abaixo da raiz do disco, só com o nome do programa.
+        a.install_location = Some(r"D:\Games".into());
+        assert!(find(&a, &[dir(r"D:\Games")]).is_empty());
+        a.install_location = Some(r"D:\Foo".into());
+        assert_eq!(find(&a, &[dir(r"D:\Foo")])[0].confidence, Confidence::Certain);
+    }
+
+    #[test]
+    fn never_inside_other_installs() {
+        let mut a = app("Plugins", None);
+        a.install_location = Some(r"C:\Program Files\Host\Plugins".into());
+        let others = [r"C:\Program Files\Host".to_string()];
+        let out = find_leftovers(&a, &env(), &[dir(r"C:\Program Files\Host\Plugins")], &[], &[], &others, &[], false);
+        assert!(out.is_empty(), "{out:?}");
+    }
+
+    #[test]
+    fn side_by_side_versions_are_not_offered() {
+        let py312 = app("Python 3.12.0 (64-bit)", Some("Python Software Foundation"));
+        let mut py311 = app("Python 3.11.5 (64-bit)", Some("Python Software Foundation"));
+        py311.id = "w:311".into();
+        let dirs = [dir(r"C:\Users\Ana\AppData\Local\Programs\Python"), dir(r"C:\Users\Ana\AppData\Roaming\Python")];
+        let keys = [r"HKCU\Software\Python".to_string()];
+        let out = find_leftovers(&py312, &env(), &dirs, &[], &keys, &[], &[py311], false);
+        assert!(out.is_empty(), "{out:?}");
+        // Sem a outra versão: só "talvez" (o nome sem versão não é prova).
+        let out = find_leftovers(&py312, &env(), &dirs, &[], &keys, &[], &[], false);
+        assert!(!out.is_empty());
+        assert!(out.iter().all(|l| l.confidence == Confidence::Maybe), "{out:?}");
+        // Outra edição instalada: a pasta dela não entra.
+        let ptb = app("Discord PTB", None);
+        let mut stable = app("Discord", None);
+        stable.id = "w:discord".into();
+        let out = find_leftovers(&ptb, &env(), &[dir(r"C:\Users\Ana\AppData\Roaming\discord")], &[], &[], &[], &[stable], false);
+        assert!(out.is_empty(), "{out:?}");
+    }
+
+    #[test]
+    fn protected_registry_extra() {
+        let e = env();
+        assert!(is_protected(r"HKCU\Software\AppDataLow", &e));
+        assert!(is_protected(r"HKCU\Software\Foo/Bar\x", &e) || !is_protected(r"HKCU\Software\Foo/Bar", &e));
     }
 
     #[test]

@@ -120,6 +120,19 @@ describe("UninstallSection", () => {
     expect(props.onDelete).toHaveBeenCalledWith("w:1", ["l:1", "l:3"]);
   });
 
+  it("clique duplo em Mover para a Lixeira apaga uma vez só", async () => {
+    let finish: (v: DeleteSummary) => void = () => {};
+    const onDelete = vi.fn(() => new Promise<DeleteSummary | string>((r) => (finish = r)));
+    setup({ onDelete });
+    await startUninstall(["Foo Editor"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Já terminei" }));
+    const button = await screen.findByRole("button", { name: /Mover para a Lixeira/ });
+    await userEvent.dblClick(button);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    finish(summary);
+    expect(await screen.findByText(/300 MB liberados/)).toBeInTheDocument();
+  });
+
   it("Pular vai para o próximo", async () => {
     const props = setup();
     await startUninstall(["Foo Editor", "Zeta"]);

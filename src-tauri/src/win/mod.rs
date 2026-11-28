@@ -119,7 +119,7 @@ pub mod uninstall {
     pub fn delete_here(items: &[Leftover], _env: &ScanEnv, _dir: &Path, _label: &str) -> Vec<ItemResult> {
         items.iter().map(|l| (l.id.clone(), Err(ONLY_WINDOWS.into()))).collect()
     }
-    pub fn delete_elevated(items: &[Leftover], _dir: &Path, _label: &str) -> Vec<ItemResult> {
+    pub fn delete_elevated(items: &[Leftover], _label: &str) -> Vec<ItemResult> {
         items.iter().map(|l| (l.id.clone(), Err(ONLY_WINDOWS.into()))).collect()
     }
     pub fn cleanup_main(_payload: &str, _result_file: &str) -> i32 {

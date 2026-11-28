@@ -39,6 +39,8 @@ export function UninstallSection({ onList, onRun, onStatus, onScan, onDelete, po
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [step, setStep] = useState<Step>({ kind: "list" });
   const alive = useRef(true);
+  /** Impede um segundo clique de apagar de novo antes da tela atualizar. */
+  const deleting = useRef(false);
 
   async function load() {
     setApps(null);
@@ -134,10 +136,12 @@ export function UninstallSection({ onList, onRun, onStatus, onScan, onDelete, po
   }, [waitingIndex, pollMs]);
 
   async function moveToBin() {
-    if (step.kind !== "review") return;
+    if (step.kind !== "review" || deleting.current) return;
+    deleting.current = true;
     const ids = step.scan.leftovers.filter((l) => step.checked.has(l.id)).map((l) => l.id);
     setStep({ ...step, busy: true, error: null });
     const result = await onDelete(queue[step.index].id, ids);
+    deleting.current = false;
     if (!alive.current) return;
     if (typeof result === "string") {
       setStep({ ...step, busy: false, error: result });
