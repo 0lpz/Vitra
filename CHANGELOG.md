@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 0.2.0 — desinstalar sem deixar sobras
+
+- Nova aba **Desinstalar** no painel: escolha um ou vários programas (inclusive os da Microsoft Store) e o Vitra abre o desinstalador oficial de cada um.
+- Depois, ele **procura o que sobrou**: pastas em Arquivos de Programas, ProgramData e AppData, atalhos na Área de Trabalho e no Menu Iniciar, e chaves do registro.
+- Você **confere antes de apagar**: o que é "com certeza do programa" já vem marcado, e o que é "talvez" vem desmarcado.
+- Nada é apagado de vez: **pastas e atalhos vão para a Lixeira**, e cada chave do registro ganha um **backup `.reg`** em `%LOCALAPPDATA%\Vitra\backups` antes de sair.
+- Pastas do Windows, pastas pessoais (Documentos, Downloads…), pastas compartilhadas e pastas de **outros programas instalados** nunca entram na lista.
+
 ## 0.1.2 — ferramenta do Bitwarden que "não era encontrada"
 
 - Na aba Senhas, o Vitra continuava pedindo para instalar a ferramenta do Bitwarden mesmo depois de instalada. Agora:

@@ -3,7 +3,7 @@ import { ACCENTS, ACCENT_NAMES, EVERYTHING_MESSAGE, GLASS_CHOICES, VAULT_LOCK_CH
 import { formatHotkey } from "../quick/QuickLauncher";
 import "./Panel.css";
 
-type Section = "itens" | "senhas" | "config";
+type Section = "itens" | "senhas" | "desinstalar" | "config";
 
 export interface PanelProps {
   settings: Settings;
@@ -19,9 +19,11 @@ export interface PanelProps {
   onEverythingFix?(status: EverythingStatus): Promise<string | null>;
   /** Conteúdo da aba "Senhas" (a `VaultSection`). */
   vaultSection?: ReactNode;
+  /** Conteúdo da aba "Desinstalar" (a `UninstallSection`). */
+  uninstallSection?: ReactNode;
 }
 
-export function Panel({ settings, hotkeyError, initialSection, onSave, itemsSection, everythingStatus, onEverythingFix, vaultSection }: PanelProps) {
+export function Panel({ settings, hotkeyError, initialSection, onSave, itemsSection, everythingStatus, onEverythingFix, vaultSection, uninstallSection }: PanelProps) {
   const [section, setSection] = useState<Section>(initialSection ?? (hotkeyError ? "config" : "itens"));
   const [current, setCurrent] = useState(settings);
   const [draft, setDraft] = useState(settings.hotkey);
@@ -84,6 +86,11 @@ export function Panel({ settings, hotkeyError, initialSection, onSave, itemsSect
             Senhas
           </button>
         )}
+        {uninstallSection && (
+          <button type="button" className={section === "desinstalar" ? "panel-nav is-active" : "panel-nav"} aria-current={section === "desinstalar"} onClick={() => setSection("desinstalar")}>
+            Desinstalar
+          </button>
+        )}
         <button type="button" className={section === "config" ? "panel-nav is-active" : "panel-nav"} aria-current={section === "config"} onClick={() => setSection("config")}>
           Configurações
         </button>
@@ -101,6 +108,13 @@ export function Panel({ settings, hotkeyError, initialSection, onSave, itemsSect
           <section className="panel-items">
             <h1>Senhas</h1>
             {vaultSection}
+          </section>
+        )}
+
+        {section === "desinstalar" && (
+          <section className="panel-items">
+            <h1>Desinstalar</h1>
+            {uninstallSection}
           </section>
         )}
 

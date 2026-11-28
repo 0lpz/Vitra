@@ -25,6 +25,7 @@ Aperte <kbd>Alt</kbd> + <kbd>Espaço</kbd>, digite e pronto. A área de trabalho
   - **senhas** do seu cofre [Bitwarden](https://bitwarden.com).
 - **Comandos do PC num clique:** desligar, reiniciar, suspender, bloquear, sair e esvaziar a lixeira. Os perigosos pedem um segundo clique.
 - **Modos:** um clique abre vários itens juntos (ex.: "Modo estudo" = navegador + pasta da faculdade + música).
+- **Desinstalar sem sobras:** escolha os programas, o Vitra roda o desinstalador de cada um e depois mostra as pastas, atalhos e chaves do registro que ficaram. Você confere e manda para a Lixeira (o registro ganha backup).
 - **Senhas com o Bitwarden:** copie usuário, senha ou código 2FA. A senha some da área de transferência em 30 s, e o cofre trava sozinho.
 
 | Busca de arquivos | Painel | Senhas |
@@ -74,8 +75,11 @@ Aperte <kbd>Alt</kbd> + <kbd>Espaço</kbd>, digite e pronto. A área de trabalho
 **O <kbd>Alt</kbd>+<kbd>Espaço</kbd> não funciona.**
 Outro programa (como o PowerToys Run) pode estar usando esse atalho. O Vitra avisa no painel e deixa você escolher outro em **Configurações**.
 
-**Como desinstalo?**
+**Como desinstalo o próprio Vitra?**
 Configurações do Windows → Aplicativos → **Vitra** → Desinstalar.
+
+**A aba Desinstalar pode apagar algo meu?**
+Só o que você marcar na revisão. Pastas do Windows, pastas pessoais (Documentos, Imagens, Downloads…), pastas compartilhadas e pastas de outros programas instalados nunca aparecem na lista. Tudo vai para a Lixeira, e as chaves do registro ganham um backup `.reg` em `%LOCALAPPDATA%\Vitra\backups`.
 
 **Preciso do Everything e do Bitwarden?**
 Não, os dois são opcionais. Sem eles, o Vitra continua abrindo seus programas, pastas e sites normalmente.

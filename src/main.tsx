@@ -10,6 +10,7 @@ import { QuickLauncher } from "./quick/QuickLauncher";
 import { Panel } from "./panel/Panel";
 import { ALL, FAVORITES, ItemsSection } from "./panel/ItemsSection";
 import { VaultSection } from "./panel/VaultSection";
+import { UninstallSection } from "./panel/UninstallSection";
 import type { VaultView } from "./lib/types";
 
 function useSettings(): Settings | null {
@@ -172,6 +173,15 @@ function PanelApp() {
       onSave={api.saveSettings}
       itemsSection={<PanelItems />}
       vaultSection={<PanelVault />}
+      uninstallSection={
+        <UninstallSection
+          onList={api.uninstallList}
+          onRun={api.uninstallRun}
+          onStatus={api.uninstallStatus}
+          onScan={api.uninstallScan}
+          onDelete={api.uninstallDelete}
+        />
+      }
       everythingStatus={everything}
       onEverythingFix={async (status) => {
         const err = await api.fixEverything(status);

@@ -109,7 +109,7 @@ fn host_port(url: &str) -> &str {
     hp.rsplit_once('@').map_or(hp, |(_, h)| h)
 }
 
-fn fnv1a64(text: &str) -> u64 {
+pub(crate) fn fnv1a64(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for byte in text.bytes() {
         hash ^= byte as u64;
