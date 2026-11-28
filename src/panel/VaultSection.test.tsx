@@ -19,6 +19,8 @@ function setup(view: VaultView | null, over: Partial<Parameters<typeof VaultSect
   const props = {
     view,
     onInstall: vi.fn(ok),
+    onRecheck: vi.fn(async () => {}),
+    onPickCli: vi.fn(ok),
     onCreateAccount: vi.fn(),
     onLogin: vi.fn(ok),
     onLoginApiKey: vi.fn(ok),
@@ -41,6 +43,20 @@ describe("VaultSection", () => {
     expect(screen.getByText(/precisa da ferramenta do Bitwarden/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Instalar ferramenta do Bitwarden" }));
     expect(props.onInstall).toHaveBeenCalled();
+  });
+
+  it("Verificar de novo confere se a ferramenta já está instalada", async () => {
+    const { props } = setup({ status: "missing", email: null, entries: [] });
+    await userEvent.click(screen.getByRole("button", { name: "Verificar de novo" }));
+    expect(props.onRecheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("deixa escolher o bw.exe manualmente e mostra o erro", async () => {
+    const onPickCli = vi.fn(async () => "Esse arquivo não parece ser a ferramenta do Bitwarden (bw).");
+    setup({ status: "missing", email: null, entries: [] }, { onPickCli });
+    await userEvent.click(screen.getByRole("button", { name: "Já instalei: escolher o arquivo bw.exe" }));
+    expect(onPickCli).toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("não parece ser a ferramenta do Bitwarden");
   });
 
   it("sem login mostra criar conta e login", async () => {

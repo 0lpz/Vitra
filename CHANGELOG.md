@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 0.1.2 — ferramenta do Bitwarden que "não era encontrada"
+
+- Na aba Senhas, o Vitra continuava pedindo para instalar a ferramenta do Bitwarden mesmo depois de instalada. Agora:
+  - ele procura em **mais lugares** (winget, npm, Chocolatey, Scoop) e usa a **lista de pastas atualizada do Windows**, então enxerga o que foi instalado depois que o Vitra abriu;
+  - o botão **Verificar de novo** existe de verdade;
+  - dá para apontar o arquivo na mão: **"Já instalei: escolher o arquivo bw.exe"**.
+- O registro (`vitra.log`) passa a mostrar por que a instalação automática pelo winget falhou, quando falha.
+
 ## 0.1.1 — correção do pop-up em branco
 
 - **Pop-up cinza/vazio em alguns PCs:** novo seletor **"Efeito de vidro do pop-up"** em Configurações (Acrílico, Mica ou Nenhum). O padrão agora é o Acrílico. Se o pop-up aparecer vazio, escolha **Nenhum**.

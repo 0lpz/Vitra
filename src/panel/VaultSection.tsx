@@ -8,6 +8,10 @@ export interface VaultSectionProps {
   /** `null` enquanto verifica o cofre. */
   view: VaultView | null;
   onInstall(): Promise<string | null>;
+  /** Procura a ferramenta do Bitwarden de novo (ela pode ter sido instalada agora). */
+  onRecheck(): Promise<void>;
+  /** Abre o seletor de arquivos para apontar o `bw.exe`. `null` se deu certo ou se cancelou. */
+  onPickCli(): Promise<string | null>;
   onCreateAccount(): void;
   /** `method`: 0 = app autenticador, 1 = e-mail (só quando há código). */
   onLogin(email: string, password: string, code?: string, method?: number): Promise<string | null>;
@@ -112,8 +116,26 @@ export function VaultSection(p: VaultSectionProps) {
         <h2>Senhas com o Bitwarden</h2>
         <p>O Vitra precisa da ferramenta do Bitwarden para abrir o seu cofre de senhas. A instalação é gratuita e rápida.</p>
         {alert}
-        <button type="button" className="vault-primary" disabled={busy} onClick={() => void run(p.onInstall)}>
-          {busy ? "Instalando…" : "Instalar ferramenta do Bitwarden"}
+        <div className="vault-buttons">
+          <button type="button" className="vault-primary" disabled={busy} onClick={() => void run(p.onInstall)}>
+            {busy ? "Instalando…" : "Instalar ferramenta do Bitwarden"}
+          </button>
+          <button
+            type="button"
+            className="vault-ghost"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              await p.onRecheck();
+              setBusy(false);
+            }}
+          >
+            Verificar de novo
+          </button>
+        </div>
+        <button type="button" className="vault-link" disabled={busy} onClick={() => void run(p.onPickCli)}>
+          Já instalei: escolher o arquivo bw.exe
         </button>
       </div>
     );

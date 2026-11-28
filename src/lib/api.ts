@@ -167,3 +167,14 @@ export const frontendReady = (label: string) => invoke("frontend_ready", { label
 /** Manda um erro da interface para o registro do Vitra (`vitra.log`). */
 export const frontendLog = (label: string, message: string) =>
   invoke("frontend_log", { label, message }).catch(() => {});
+
+/** Abre o seletor de arquivos para apontar o `bw.exe` e guarda a escolha. */
+export async function vaultPickCli(): Promise<string | null> {
+  const picked = await openDialog({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Ferramenta do Bitwarden (bw)", extensions: ["exe", "cmd", "bat"] }],
+  });
+  if (!picked || Array.isArray(picked)) return null;
+  return attempt(() => invoke("vault_set_cli_path", { path: picked }), "Não consegui usar esse arquivo.");
+}

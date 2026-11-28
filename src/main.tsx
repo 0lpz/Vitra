@@ -45,7 +45,7 @@ function QuickApp() {
   useEffect(() => {
     document.body.dataset.glass = settings?.glass ?? "acrylic";
   }, [settings?.glass]);
-  const vault = useVault();
+  const [vault] = useVault();
   const { library, discovered } = useLibrary();
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
@@ -114,23 +114,26 @@ function PanelItems() {
 }
 
 /** Estado do cofre de senhas, atualizado pelos eventos do Rust. */
-function useVault(): VaultView | null {
+function useVault(): [VaultView | null, () => Promise<void>] {
   const [view, setView] = useState<VaultView | null>(null);
+  const refresh = async () => setView(await api.vaultStatus());
   useEffect(() => {
-    api.vaultStatus().then(setView);
+    void refresh();
     const off = api.onVaultChanged(setView);
     return () => {
       off.then((f) => f());
     };
   }, []);
-  return view;
+  return [view, refresh];
 }
 
 function PanelVault() {
-  const view = useVault();
+  const [view, refresh] = useVault();
   return (
     <VaultSection
       view={view}
+      onRecheck={refresh}
+      onPickCli={api.vaultPickCli}
       onInstall={api.vaultInstallCli}
       onCreateAccount={() => void api.openUrl(api.BITWARDEN_SIGNUP)}
       onLogin={api.vaultLogin}

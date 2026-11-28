@@ -84,6 +84,7 @@ pub fn run() {
             vault_cmds::vault_copy,
             vault_cmds::vault_open_site,
             vault_cmds::vault_install_cli,
+            vault_cmds::vault_set_cli_path,
             commands::get_settings,
             commands::save_settings,
             commands::hide_quick,
@@ -129,7 +130,9 @@ pub fn run() {
             library_cmds::spawn_discovery(app.handle().clone());
             vault_cmds::spawn_auto_lock(app.handle().clone());
 
-            log::init(app.path().local_data_dir()?.join("Vitra"));
+            let data_dir = app.path().local_data_dir()?.join("Vitra");
+            bw::init(data_dir.clone());
+            log::init(data_dir);
             log::info(format!(
                 "Vitra {} iniciado (atalho {}, vidro {})",
                 env!("CARGO_PKG_VERSION"),
