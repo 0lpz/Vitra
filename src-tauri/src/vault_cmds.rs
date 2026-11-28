@@ -330,6 +330,17 @@ pub async fn vault_open_site(app: AppHandle, id: String) -> Result<(), String> {
     .await?
 }
 
+/// O usuário apontou onde está o `bw.exe`.
+#[tauri::command]
+pub async fn vault_set_cli_path(app: AppHandle, path: String) -> Result<VaultView, String> {
+    blocking(move || {
+        bw::set_manual(&path)?;
+        crate::log::info(format!("bw apontado manualmente: {path}"));
+        Ok(publish(&app))
+    })
+    .await?
+}
+
 #[tauri::command]
 pub async fn vault_install_cli(app: AppHandle) -> Result<VaultView, String> {
     blocking(move || {

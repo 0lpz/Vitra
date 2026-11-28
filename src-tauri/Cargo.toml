@@ -1,6 +1,6 @@
 [package]
 name = "vitra"
-version = "0.1.1"
+version = "0.1.2"
 description = "Vitra — todos os seus programas num só lugar"
 edition = "2021"
 license = "MIT"
