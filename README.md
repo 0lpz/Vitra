@@ -5,7 +5,7 @@
 **Todos os seus programas, pastas, arquivos e senhas num só lugar.**
 Aperte <kbd>Alt</kbd> + <kbd>Espaço</kbd>, digite e pronto. A área de trabalho fica limpa.
 
-[**⬇ Baixar para Windows**](https://github.com/Akash03wl/sem-nome/releases/latest) · [Novidades](CHANGELOG.md) · [Reportar um problema](https://github.com/Akash03wl/sem-nome/issues/new/choose)
+[**⬇ Baixar para Windows**](https://github.com/0lpz/Vitra/releases/latest) · [Novidades](CHANGELOG.md) · [Reportar um problema](https://github.com/0lpz/Vitra/issues/new/choose)
 
 ![O pop-up do Vitra](docs/img/popup.png)
 
@@ -33,7 +33,7 @@ Aperte <kbd>Alt</kbd> + <kbd>Espaço</kbd>, digite e pronto. A área de trabalho
 
 ## Como instalar
 
-1. Baixe o **`Vitra_…_x64-setup.exe`** na [página da última versão](https://github.com/Akash03wl/sem-nome/releases/latest).
+1. Baixe o **`Vitra_…_x64-setup.exe`** na [página da última versão](https://github.com/0lpz/Vitra/releases/latest).
 2. Abra o arquivo baixado.
    - Se aparecer **"O Windows protegeu o computador"**, clique em **Mais informações → Executar assim mesmo**. Esse aviso aparece porque o Vitra ainda não tem uma assinatura digital (paga). O código é aberto e cada instalador é gerado automaticamente pelo GitHub a partir dele.
 3. Pronto. O Vitra fica perto do relógio e abre sozinho quando o Windows liga.
